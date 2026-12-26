@@ -1,0 +1,269 @@
+[
+  {
+    "id": "ru-ua",
+    "name": "Russia\u2013Ukraine",
+    "region": "Europe",
+    "level": "critical",
+    "since": "Feb 2022",
+    "parties": "Russia, Ukraine",
+    "trend": "stable",
+    "weekEvents": 1011,
+    "summary": "Full-scale war since February 2022. US\u2013Ukraine\u2013Russia talks in Abu Dhabi in November produced a prisoner exchange and no ceasefire. Ground fighting and long-range strikes were still being reported in mid-December.",
+    "countries": [
+      "Ukraine",
+      "Russia"
+    ],
+    "lat": 48.4,
+    "lng": 35.2
+  },
+  {
+    "id": "levant",
+    "name": "Israel, Gaza, and Lebanon",
+    "region": "Middle East",
+    "level": "high",
+    "since": "Oct 2023",
+    "parties": "Israel, Hamas, Hezbollah",
+    "trend": "easing",
+    "weekEvents": 399,
+    "summary": "An October 2025 ceasefire stopped the largest battles, but strikes never fully stopped. Hezbollah\u2019s entry in March 2026 brought a wider Israeli air and ground campaign; a June framework reduced it. Israeli forces moved into central Gaza again in November. On 11 December, Gadi Eisenkot took office as prime minister after a Knesset confidence vote, replacing Benjamin Netanyahu.",
+    "countries": [
+      "Israel",
+      "Palestine",
+      "Lebanon"
+    ],
+    "lat": 32.4,
+    "lng": 35.1
+  },
+  {
+    "id": "gulf",
+    "name": "Iran, the Gulf, and Hormuz",
+    "region": "Middle East",
+    "level": "elevated",
+    "since": "Feb 2026",
+    "parties": "Iran, United States, Israel",
+    "trend": "easing",
+    "weekEvents": 139,
+    "summary": "The war opened with US and Israeli strikes on Iran on 28 February 2026. A Pakistan-brokered memorandum in Islamabad in June did not hold. Through the autumn the two sides were still exchanging strikes around the Strait of Hormuz and Gulf bases.",
+    "countries": [
+      "Iran"
+    ],
+    "lat": 26.7,
+    "lng": 55.8
+  },
+  {
+    "id": "yemen",
+    "name": "Yemen, Saudi Arabia, and the Red Sea",
+    "region": "Middle East",
+    "level": "high",
+    "since": "2014",
+    "parties": "Houthis, Saudi-led coalition, Yemeni government",
+    "trend": "rising",
+    "weekEvents": 607,
+    "summary": "The 2022 UN truce has collapsed. Since late summer 2026 the Houthis have fought Saudi-backed forces on several fronts and pushed toward Aden, while trading missiles, drones, and air strikes with Saudi Arabia.",
+    "countries": [
+      "Yemen",
+      "Saudi Arabia"
+    ],
+    "lat": 15,
+    "lng": 45.5
+  },
+  {
+    "id": "syria",
+    "name": "Syria",
+    "region": "Middle East",
+    "level": "elevated",
+    "since": "2011",
+    "parties": "Syrian authorities, Israel, armed cells",
+    "trend": "easing",
+    "weekEvents": 78,
+    "summary": "Large-scale fighting ended after the fall of the Assad government in December 2024. Islamic State cells and local clashes persist, and Israeli fire along the southwest was reported again on 10 December.",
+    "countries": [
+      "Syria"
+    ],
+    "lat": 34.8,
+    "lng": 38
+  },
+  {
+    "id": "sudan",
+    "name": "Sudan",
+    "region": "Africa",
+    "level": "high",
+    "since": "Apr 2023",
+    "parties": "Sudanese Armed Forces, Rapid Support Forces",
+    "trend": "stable",
+    "weekEvents": 99,
+    "summary": "War between the army and the Rapid Support Forces since April 2023. The army advanced in North Kordofan in autumn 2026; the RSF still holds almost all of Darfur. Army leadership has rejected talks. Drone strikes were reported on several fronts in December.",
+    "countries": [
+      "Sudan"
+    ],
+    "lat": 13.5,
+    "lng": 30.2
+  },
+  {
+    "id": "sahel",
+    "name": "Sahel and Lake Chad",
+    "region": "Africa",
+    "level": "elevated",
+    "since": "2012",
+    "parties": "JNIM, Islamic State affiliates, Mali, Burkina Faso, Niger, Nigeria",
+    "trend": "rising",
+    "weekEvents": 139,
+    "summary": "Jihadist insurgency led by JNIM and Islamic State Sahel Province across Mali, Burkina Faso, and Niger, with a sharper use of drones in 2026. In Nigeria, Boko Haram and Islamic State West Africa Province remain active in the northeast, alongside banditry and communal attacks farther south.",
+    "countries": [
+      "Mali",
+      "Burkina Faso",
+      "Niger",
+      "Nigeria"
+    ],
+    "lat": 14.5,
+    "lng": 2
+  },
+  {
+    "id": "myanmar",
+    "name": "Myanmar",
+    "region": "Asia-Pacific",
+    "level": "elevated",
+    "since": "2021",
+    "parties": "Myanmar armed forces, ethnic armies, resistance",
+    "trend": "stable",
+    "weekEvents": 90,
+    "summary": "Civil war since the 2021 coup. In 2026 the military has retaken some ground with heavy air power. Ethnic armed organisations and resistance forces still contest large parts of the country.",
+    "countries": [
+      "Myanmar"
+    ],
+    "lat": 19.2,
+    "lng": 96.5
+  },
+  {
+    "id": "drc",
+    "name": "DR Congo and the Great Lakes",
+    "region": "Africa",
+    "level": "high",
+    "since": "2022",
+    "parties": "Congolese army, Wazalendo, AFC/M23",
+    "trend": "stable",
+    "weekEvents": null,
+    "summary": "Fighting between the Congolese army, allied militias, and the Rwanda-backed AFC/M23 continues in the Kivus despite Washington and Doha peace frameworks. In December the M23-aligned FRN opened a new offensive in South Kivu.",
+    "countries": [
+      "Dem. Rep. Congo",
+      "Rwanda"
+    ],
+    "lat": -2.5,
+    "lng": 28.2
+  },
+  {
+    "id": "horn",
+    "name": "Horn of Africa",
+    "region": "Africa",
+    "level": "elevated",
+    "since": "2006",
+    "parties": "Somali federal forces, Al-Shabaab, regional forces",
+    "trend": "stable",
+    "weekEvents": null,
+    "summary": "Al-Shabaab remains active across southern and central Somalia. A crisis over the extended presidential term and an armed rebellion in South West State have added a second front. Opposition figures accused Turkish jets of striking Baidoa in December.",
+    "countries": [
+      "Somalia"
+    ],
+    "lat": 4.5,
+    "lng": 45.5
+  },
+  {
+    "id": "ethiopia",
+    "name": "Ethiopia",
+    "region": "Africa",
+    "level": "high",
+    "since": "2023",
+    "parties": "Federal forces, Tigrayan forces, Fano",
+    "trend": "rising",
+    "weekEvents": null,
+    "summary": "Fighting between federal and Tigrayan forces resumed in 2026, undermining the 2022 Pretoria agreement, while the Fano insurgency continues in Amhara. Clashes near the Eritrean border have raised the chance of a wider war. No single December strike was precise enough to pin.",
+    "countries": [
+      "Ethiopia"
+    ],
+    "lat": 12.4,
+    "lng": 38.8
+  },
+  {
+    "id": "pak-af",
+    "name": "Pakistan, Afghanistan, and Kashmir",
+    "region": "Asia-Pacific",
+    "level": "elevated",
+    "since": "2025",
+    "parties": "Pakistan, Afghan Taliban, TTP",
+    "trend": "stable",
+    "weekEvents": 81,
+    "summary": "Pakistan accuses the Taliban government of sheltering Tehrik-i-Taliban Pakistan. After open fighting in February 2026, border clashes and Pakistani air strikes recurred through October and November. A TTP raid in Orakzai was reported in December.",
+    "countries": [
+      "Pakistan",
+      "Afghanistan"
+    ],
+    "lat": 33.8,
+    "lng": 70.5
+  },
+  {
+    "id": "taiwan",
+    "name": "Taiwan Strait",
+    "region": "Asia-Pacific",
+    "level": "watch",
+    "since": "Ongoing",
+    "parties": "China, Taiwan",
+    "trend": "stable",
+    "weekEvents": 20,
+    "summary": "No war is underway. In December China said its forces had finished two days of drills around Taiwan, including simulated strikes on ports and energy sites. Taiwan\u2019s army and marines held live-fire drills against a simulated landing.",
+    "countries": [
+      "Taiwan"
+    ],
+    "lat": 24.2,
+    "lng": 119.6
+  },
+  {
+    "id": "korea",
+    "name": "Korea and the East Sea",
+    "region": "Asia-Pacific",
+    "level": "watch",
+    "since": "Ongoing",
+    "parties": "North Korea, South Korea",
+    "trend": "stable",
+    "weekEvents": 18,
+    "summary": "Not an open war. North Korea launched several short-range ballistic missiles toward the East Sea; South Korea\u2019s Joint Chiefs said they flew more than 800 kilometres and may have been extended-range KN-23s.",
+    "countries": [
+      "North Korea",
+      "South Korea"
+    ],
+    "lat": 38.5,
+    "lng": 128.5
+  },
+  {
+    "id": "colombia",
+    "name": "Colombia",
+    "region": "Americas",
+    "level": "elevated",
+    "since": "1964",
+    "parties": "Colombian state, ELN, FARC dissidents",
+    "trend": "stable",
+    "weekEvents": null,
+    "summary": "The ELN and FARC dissident factions fight the state and each other, especially along the Venezuelan border. In October, Venezuelan forces \u2014 reportedly with US intelligence support \u2014 struck an ELN camp in Apure. In December the Colombian president announced an army strike in Antioquia.",
+    "countries": [
+      "Colombia",
+      "Venezuela"
+    ],
+    "lat": 6.2,
+    "lng": -73.5
+  },
+  {
+    "id": "ssd",
+    "name": "South Sudan",
+    "region": "Africa",
+    "level": "elevated",
+    "since": "2013",
+    "parties": "Army, SPLA-IO",
+    "trend": "rising",
+    "weekEvents": null,
+    "summary": "Clashes between the army and Riek Machar\u2019s SPLA-IO have resumed since 2025, displacing hundreds of thousands in Jonglei and other states ahead of elections scheduled for December 2026. No single geolocated strike was solid enough to pin this week.",
+    "countries": [
+      "S. Sudan"
+    ],
+    "lat": 7.2,
+    "lng": 31.8
+  }
+]
