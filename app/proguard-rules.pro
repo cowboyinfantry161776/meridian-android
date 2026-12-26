@@ -74,3 +74,6 @@
 -keep class me.grok.meridian.MainActivity { *; }
 -keep class me.grok.meridian.BuildConfig { *; }
 -keep class androidx.core.content.FileProvider { *; }
+-keep class me.grok.meridian.data.SyncWorker { *; }
+-keep class * extends androidx.work.Worker
+-keep class * extends androidx.work.CoroutineWorker

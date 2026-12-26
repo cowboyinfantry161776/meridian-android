@@ -38,6 +38,37 @@ class MeridianClient(
         return Seroval.decodeResult(execute(request)).jsonObject
     }
 
+    /**
+     * POST a TanStack Start server function and return the HTTP status plus body.
+     * Non-2xx responses are returned instead of thrown so callers can tell
+     * retryable 408/429/5xx apart from quarantine-worthy 4xx.
+     */
+    fun callPostForStatus(baseUrl: String, functionId: String, body: String): HttpPostResult {
+        val url = resolve(baseUrl, "/_serverFn/$functionId")
+        val request = serverFnRequest(baseUrl, url)
+            .post(body.toRequestBody(JSON))
+            .build()
+        return executeForStatus(request)
+    }
+
+    /**
+     * POST JSON to an arbitrary path on [baseUrl] and return status + body
+     * without throwing on non-2xx. Used for MR1 and mesh ingest endpoints.
+     */
+    fun postJsonForStatus(baseUrl: String, path: String, body: String): HttpPostResult {
+        val url = resolve(baseUrl, path)
+        val root = BriefingFilters.normalizeBaseUrl(baseUrl)
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json")
+            .header("Origin", root)
+            .header("Referer", "$root/")
+            .post(body.toRequestBody(JSON))
+            .build()
+        return executeForStatus(request)
+    }
+
     fun fetchViews(baseUrl: String, functionId: String): Int? {
         val result = callPost(baseUrl, functionId, Seroval.encodeUndefined())
         return result["total"]?.jsonPrimitive?.intOrNull
@@ -45,13 +76,20 @@ class MeridianClient(
     }
 
     private fun execute(request: Request): String {
+        val result = executeForStatus(request)
+        if (result.status !in 200..299) {
+            throw MeridianException("HTTP ${result.status} for ${request.url.encodedPath}")
+        }
+        if (result.body.isBlank()) throw MeridianException("Empty response from ${request.url.encodedPath}")
+        return result.body
+    }
+
+    private fun executeForStatus(request: Request): HttpPostResult {
         http.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw MeridianException("HTTP ${response.code} for ${request.url.encodedPath}")
-            }
-            if (body.isBlank()) throw MeridianException("Empty response from ${request.url.encodedPath}")
-            return body
+            return HttpPostResult(
+                status = response.code,
+                body = response.body?.string().orEmpty(),
+            )
         }
     }
 
@@ -93,6 +131,7 @@ class MeridianClient(
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(40, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
@@ -112,6 +151,13 @@ private class MemoryCookieJar : CookieJar {
     @Synchronized
     override fun loadForRequest(url: HttpUrl): List<Cookie> =
         store.filter { it.matches(url) }
+}
+
+data class HttpPostResult(
+    val status: Int,
+    val body: String,
+) {
+    val successful: Boolean get() = status in 200..299
 }
 
 fun ioMessage(error: Throwable): String = when (error) {

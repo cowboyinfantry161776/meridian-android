@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import me.grok.meridian.data.AllFeedItem
 import me.grok.meridian.data.AtlasCounty
 import me.grok.meridian.data.AtlasShape
+import me.grok.meridian.data.CivilReport
 import me.grok.meridian.data.FeedKind
 import me.grok.meridian.data.GeoBounds
 import me.grok.meridian.data.boundsOf
@@ -81,6 +82,57 @@ fun WorldPlateMap(
             items.forEach { item ->
                 val p = project(item.lng, item.lat, bounds, size.width, size.height)
                 drawMarker(p, item.kind)
+            }
+        }
+    }
+}
+
+@Composable
+fun CivilPlateMap(
+    reports: List<CivilReport>,
+    onSelect: (CivilReport) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pins = reports.filter { it.lat != null && it.lon != null }
+    val bounds = GeoBounds(-125.0, 24.0, -66.0, 50.0)
+    Column(modifier.fillMaxWidth().background(Paper).border(1.dp, Rule)) {
+        Text(
+            "Civil plate",
+            color = PaperInk,
+            modifier = Modifier.padding(start = 12.dp, top = 8.dp),
+        )
+        Text(
+            "Filled pins are on the board. Hollow pins are waiting to sync.",
+            color = InkSoft,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        )
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+                .pointerInput(pins, bounds) {
+                    detectTapGestures { tap ->
+                        val hit = pins.minByOrNull { report ->
+                            val p = project(report.lon ?: 0.0, report.lat ?: 0.0, bounds, size.width.toFloat(), size.height.toFloat())
+                            (p - tap).getDistance()
+                        }
+                        if (hit != null) {
+                            val p = project(hit.lon ?: 0.0, hit.lat ?: 0.0, bounds, size.width.toFloat(), size.height.toFloat())
+                            if ((p - tap).getDistance() <= 28f) onSelect(hit)
+                        }
+                    }
+                },
+        ) {
+            drawRect(Paper)
+            pins.forEach { report ->
+                val p = project(report.lon ?: 0.0, report.lat ?: 0.0, bounds, size.width, size.height)
+                if (report.pendingSync) {
+                    drawCircle(Accent, radius = 8f, center = p, style = Stroke(width = 2.6f))
+                    drawCircle(Paper, radius = 4.5f, center = p)
+                } else {
+                    drawCircle(Accent, radius = 6.5f, center = p)
+                }
             }
         }
     }

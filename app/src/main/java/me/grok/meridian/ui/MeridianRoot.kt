@@ -82,6 +82,9 @@ import me.grok.meridian.data.civilCategoryLabel
 import me.grok.meridian.data.kindLabel
 import me.grok.meridian.data.levelLabel
 import me.grok.meridian.data.statusLabel
+import me.grok.meridian.data.CivilReport
+import me.grok.meridian.data.OutboxItem
+import me.grok.meridian.data.OutboxKind
 import me.grok.meridian.ui.theme.Accent
 import me.grok.meridian.ui.theme.AccentFg
 import me.grok.meridian.ui.theme.Cyber
@@ -186,7 +189,8 @@ fun MeridianRoot(viewModel: MeridianViewModel) {
                 detail = detail,
                 watching = detail.id in state.watched,
                 canDispute = snapshot?.civil?.session?.canDispute == true &&
-                    snapshot.civil.reports.any { it.id == detail.id && !it.own },
+                    snapshot.civil.reports.any { it.id == detail.id && !it.own } &&
+                    !detail.id.startsWith("pending-"),
                 onWatch = { viewModel.toggleWatch(detail.id) },
                 onDispute = { viewModel.disputeCivil(detail.id) },
                 onClose = viewModel::closeDetail,
@@ -301,14 +305,20 @@ private fun LeftMenuRail(state: MeridianUiState, viewModel: MeridianViewModel) {
 @Composable
 private fun StatusBanner(state: MeridianUiState) {
     val snapshot = state.snapshot
+    val waiting = if (state.pendingSyncCount > 0) {
+        "${state.pendingSyncCount} waiting to sync"
+    } else {
+        null
+    }
     val message = when {
         state.error != null -> state.error
         snapshot?.fromCache == true -> "Showing the last loaded briefing."
         snapshot?.warning != null -> snapshot.warning
         else -> null
-    } ?: return
+    }
+    val text = listOfNotNull(waiting, message).joinToString(" · ").ifBlank { return }
     Text(
-        message,
+        text,
         color = Accent,
         fontFamily = Outfit,
         fontSize = 12.sp,
@@ -682,7 +692,7 @@ private fun CivilTab(state: MeridianUiState, viewModel: MeridianViewModel) {
 @Composable
 private fun CivilBoardPane(state: MeridianUiState, viewModel: MeridianViewModel) {
     val board = state.snapshot?.civil
-    val reports = board?.reports.orEmpty().filter { report ->
+    val reports = mergedCivilReports(state).filter { report ->
         (state.civilCategory == "all" || report.category == state.civilCategory) &&
             BriefingFilters.matchesQuery(state.query, report.county_name, report.county_fips, report.note, report.category, report.status)
     }
@@ -710,24 +720,40 @@ private fun CivilBoardPane(state: MeridianUiState, viewModel: MeridianViewModel)
                     FilterChip(label, state.civilCategory == id) { viewModel.setCivilCategory(id) }
                 }
             }
+            CivilPlateMap(
+                reports = reports,
+                onSelect = { viewModel.openCivil(it.id) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             CivilSubmitCard(state, viewModel)
+            Mr1ImportCard(state, viewModel)
         }
-        if (board == null) item { EmptyNote(state.snapshot?.warning ?: "Could not load civil defense.") }
+        if (board == null && reports.isEmpty()) item { EmptyNote(state.snapshot?.warning ?: "Could not load civil defense.") }
         else if (reports.isEmpty()) item { EmptyNote("No civil defense reports in this window.") }
         items(reports, key = { it.id.ifBlank { it.county_fips + it.created_at } }) { report ->
             ReportRow(
-                kicker = "${civilCategoryLabel(report.category)} · ${report.status}${if (report.own) " · yours" else ""}",
-                whenLabel = report.created_at,
+                kicker = buildString {
+                    append("${civilCategoryLabel(report.category)} · ${report.status}")
+                    if (report.pendingSync) append(" · waiting to sync")
+                    else if (report.own) append(" · yours")
+                },
+                whenLabel = report.created_at.ifBlank { if (report.pendingSync) "Queued" else "" },
                 title = listOf(report.county_name, report.county_fips).filter { it.isNotBlank() }.joinToString(" "),
                 meta = report.note ?: "No note",
                 critical = report.status != "resolved",
-                tone = Accent,
+                tone = if (report.pendingSync) Down else Accent,
                 watched = report.id in state.watched,
                 onClick = { viewModel.openCivil(report.id) },
             )
         }
         item { FooterNote("Civil defense covers every US county. Use State or County search to open a map plate.") }
     }
+}
+
+private fun mergedCivilReports(state: MeridianUiState): List<CivilReport> {
+    val pending = state.pendingCivilReports
+    val live = state.snapshot?.civil?.reports.orEmpty()
+    return pending + live
 }
 
 @Composable
@@ -870,6 +896,33 @@ private fun CivilSubmitCard(state: MeridianUiState, viewModel: MeridianViewModel
 }
 
 @Composable
+private fun Mr1ImportCard(state: MeridianUiState, viewModel: MeridianViewModel) {
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 0.dp)
+            .padding(bottom = 16.dp)
+            .border(1.dp, Line)
+            .background(Surface)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("MR1 Radio Pass", color = Fg, fontFamily = Newsreader, fontSize = 18.sp)
+        Text(
+            "Paste one 67-character packet from Meshtastic or APRS. Example: MR1 F 3853.82N/07702.16W water over the bridge",
+            color = Muted,
+            fontFamily = Outfit,
+            fontSize = 13.sp,
+        )
+        CompactField(state.mr1Draft, "MR1 F 3853.82N/07702.16W note", Modifier.fillMaxWidth(), viewModel::setMr1Draft)
+        Button(
+            onClick = viewModel::importMr1,
+            enabled = !state.civilBusy,
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentFg),
+        ) { Text(if (state.civilBusy) "Working…" else "Import pass") }
+    }
+}
+
+@Composable
 private fun WatchedTab(state: MeridianUiState, viewModel: MeridianViewModel) {
     val snapshot = state.snapshot ?: return
     val actions = snapshot.briefing.actions.filter { it.id in state.watched }
@@ -949,6 +1002,48 @@ private fun SettingsPane(state: MeridianUiState, viewModel: MeridianViewModel) {
         ) { Text("Save and refresh") }
         Text("Default: https://dailybriefing-fa.grok.me", color = Muted, fontFamily = Outfit, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
+        Text("Sync URL", color = Fg, fontFamily = Newsreader, fontSize = 20.sp)
+        Text(
+            "Outbox flushes go here. Leave it matching the base URL unless you run a separate Vercel or PGLite backend.",
+            color = Muted,
+            fontFamily = Outfit,
+            fontSize = 14.sp,
+        )
+        OutlinedTextField(
+            value = state.syncUrlDraft,
+            onValueChange = viewModel::setSyncUrlDraft,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Sync URL") },
+            singleLine = true,
+            colors = fieldColors(),
+        )
+        Button(
+            onClick = viewModel::saveSyncUrl,
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentFg),
+        ) { Text("Save sync URL") }
+        Spacer(Modifier.height(8.dp))
+        Text("Outbox", color = Fg, fontFamily = Newsreader, fontSize = 20.sp)
+        Text(
+            "${state.pendingSyncCount} waiting to sync · ${state.quarantinedItems.size} quarantined",
+            color = Muted,
+            fontFamily = Outfit,
+            fontSize = 14.sp,
+        )
+        Button(
+            onClick = viewModel::syncOutboxNow,
+            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = AccentFg),
+        ) { Text("Sync Now") }
+        state.outboxMessage?.let {
+            Text(it, color = Muted, fontFamily = Outfit, fontSize = 13.sp)
+        }
+        state.quarantinedItems.forEach { item ->
+            QuarantineRow(
+                item = item,
+                onRetry = { viewModel.retryQuarantined(item.clientEventId) },
+                onDelete = { viewModel.deleteOutboxItem(item.clientEventId) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Text("App version", color = Fg, fontFamily = Newsreader, fontSize = 20.sp)
         Text(state.versionLabel, color = Fg, fontFamily = Outfit, fontSize = 16.sp)
         Button(
@@ -973,6 +1068,36 @@ private fun SettingsPane(state: MeridianUiState, viewModel: MeridianViewModel) {
             fontSize = 13.sp,
         )
     }
+}
+
+@Composable
+private fun QuarantineRow(
+    item: OutboxItem,
+    onRetry: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, Line)
+            .background(Surface)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(item.kind.label(), color = Fg, fontFamily = Outfit, fontSize = 14.sp)
+        Text(item.lastError ?: "Quarantined", color = Muted, fontFamily = Outfit, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onRetry) { Text("Retry", color = Accent) }
+            TextButton(onClick = onDelete) { Text("Delete", color = Muted) }
+        }
+    }
+}
+
+private fun OutboxKind.label(): String = when (this) {
+    OutboxKind.CIVIL_REPORT -> "Civil report"
+    OutboxKind.CIVIL_DISPUTE -> "Civil dispute"
+    OutboxKind.MR1_PASS -> "MR1 radio pass"
+    OutboxKind.MESH_POSITION -> "Mesh position"
 }
 
 @Composable

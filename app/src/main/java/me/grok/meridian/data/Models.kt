@@ -123,6 +123,7 @@ data class CivilReport(
     val created_at: String = "",
     val lat: Double? = null,
     val lon: Double? = null,
+    val pendingSync: Boolean = false,
 )
 
 @Serializable

@@ -30,6 +30,12 @@ import me.grok.meridian.data.ioMessage
 import me.grok.meridian.data.kindLabel
 import me.grok.meridian.data.levelLabel
 import me.grok.meridian.data.statusLabel
+import me.grok.meridian.data.CivilReport
+import me.grok.meridian.data.FlushOutcome
+import me.grok.meridian.data.OutboxItem
+import me.grok.meridian.data.OutboxSync
+import me.grok.meridian.data.RadioPassParser
+import me.grok.meridian.data.toPendingCivilReport
 
 enum class RootPane { Briefing, Desk, Settings }
 
@@ -70,6 +76,12 @@ data class MeridianUiState(
     val updateBusy: Boolean = false,
     val updateMessage: String? = null,
     val versionLabel: String = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+    val pendingSyncCount: Int = 0,
+    val quarantinedItems: List<OutboxItem> = emptyList(),
+    val pendingCivilReports: List<CivilReport> = emptyList(),
+    val syncUrlDraft: String = "",
+    val mr1Draft: String = "",
+    val outboxMessage: String? = null,
 )
 
 class MeridianViewModel(application: Application) : AndroidViewModel(application) {
@@ -78,12 +90,14 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         MeridianUiState(
             watched = app.watch.ids(),
             baseUrlDraft = app.settings.baseUrl(),
+            syncUrlDraft = app.settings.syncBaseUrl(),
         ),
     )
     val state: StateFlow<MeridianUiState> = _state.asStateFlow()
     val atlas: UsAtlas = app.atlas
     val worldOutline: List<AtlasShape> = app.worldOutline
     private val updates = UpdateChecker()
+    private val outboxSync = OutboxSync(app.outbox, app.repository)
 
     init {
         viewModelScope.launch {
@@ -92,6 +106,17 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 _state.update { it.copy(snapshot = cached, loading = false, civilHours = cached.civilHours) }
             }
             refresh()
+        }
+        viewModelScope.launch {
+            app.outbox.updates.collect { snapshot ->
+                _state.update {
+                    it.copy(
+                        pendingSyncCount = snapshot.pendingCount,
+                        quarantinedItems = snapshot.quarantined,
+                        pendingCivilReports = snapshot.pending.mapNotNull { item -> item.toPendingCivilReport() },
+                    )
+                }
+            }
         }
         checkForUpdates(silent = true)
     }
@@ -144,6 +169,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     fun setSubmitLat(value: String) = _state.update { it.copy(submitLat = value) }
     fun setSubmitLon(value: String) = _state.update { it.copy(submitLon = value) }
     fun setSubmitNote(value: String) = _state.update { it.copy(submitNote = value) }
+    fun setSyncUrlDraft(value: String) = _state.update { it.copy(syncUrlDraft = value) }
+    fun setMr1Draft(value: String) = _state.update { it.copy(mr1Draft = value) }
     fun closeDetail() = _state.update { it.copy(selected = null) }
     fun selectTheater(id: String?) = _state.update { it.copy(selectedTheaterId = id) }
     fun setCivilMode(mode: CivilMode) = _state.update { it.copy(civilMode = mode) }
@@ -180,6 +207,12 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         app.settings.setBaseUrl(normalized)
         _state.update { it.copy(baseUrlDraft = normalized, pane = RootPane.Briefing) }
         refresh()
+    }
+
+    fun saveSyncUrl() {
+        app.settings.setSyncBaseUrl(_state.value.syncUrlDraft)
+        val saved = app.settings.syncBaseUrl()
+        _state.update { it.copy(syncUrlDraft = saved, outboxMessage = "Sync URL saved.") }
     }
 
     fun openAction(id: String) {
@@ -251,7 +284,9 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openCivil(id: String) {
-        val item = _state.value.snapshot?.civil?.reports?.firstOrNull { it.id == id } ?: return
+        val item = _state.value.pendingCivilReports.firstOrNull { it.id == id }
+            ?: _state.value.snapshot?.civil?.reports?.firstOrNull { it.id == id }
+            ?: return
         _state.update {
             it.copy(
                 selected = ReportDetail(
@@ -259,7 +294,11 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                     kicker = "${civilCategoryLabel(item.category)} · ${item.status}",
                     whenLabel = item.created_at,
                     title = listOf(item.county_name, item.county_fips).filter { part -> part.isNotBlank() }.joinToString(" "),
-                    meta = if (item.own) "Your report" else "County report",
+                    meta = when {
+                        item.pendingSync -> "Waiting to sync"
+                        item.own -> "Your report"
+                        else -> "County report"
+                    },
                     summary = item.note ?: "No note on this pin.",
                     notedLabel = "Status",
                     noted = item.status,
@@ -298,25 +337,107 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
         }
         _state.update { it.copy(civilBusy = true, civilMessage = null) }
         viewModelScope.launch {
-            try {
-                val board = app.repository.submitCivil(
-                    category = _state.value.submitCategory,
-                    lat = lat,
-                    lon = lon,
-                    note = _state.value.submitNote,
-                )
-                _state.update { current ->
+            val item = app.outbox.enqueueCivilReport(
+                category = _state.value.submitCategory,
+                lat = lat,
+                lon = lon,
+                note = _state.value.submitNote,
+                token = app.settings.civilToken(),
+            )
+            when (val outcome = outboxSync.flushOne(item)) {
+                is FlushOutcome.Sent -> _state.update { current ->
                     current.copy(
                         civilBusy = false,
                         submitNote = "",
                         civilMessage = "Report submitted.",
-                        snapshot = current.snapshot?.copy(civil = board),
+                        snapshot = outcome.civil?.let { board -> current.snapshot?.copy(civil = board) }
+                            ?: current.snapshot,
                     )
                 }
-            } catch (error: Exception) {
-                _state.update { it.copy(civilBusy = false, civilMessage = ioMessage(error)) }
+                is FlushOutcome.Retry -> {
+                    app.networkMonitor.requestSync()
+                    _state.update {
+                        it.copy(
+                            civilBusy = false,
+                            submitNote = "",
+                            civilMessage = "Saved offline. Will send when connected.",
+                        )
+                    }
+                }
+                is FlushOutcome.Quarantine -> _state.update {
+                    it.copy(civilBusy = false, civilMessage = outcome.error)
+                }
             }
         }
+    }
+
+    fun importMr1() {
+        val raw = _state.value.mr1Draft
+        val pass = try {
+            RadioPassParser.parse(raw)
+        } catch (error: Exception) {
+            _state.update { it.copy(civilMessage = error.message ?: "That is not a Meridian radio pass.") }
+            return
+        }
+        _state.update { it.copy(civilBusy = true, civilMessage = null) }
+        viewModelScope.launch {
+            val item = app.outbox.enqueueMr1(pass)
+            when (val outcome = outboxSync.flushOne(item)) {
+                is FlushOutcome.Sent -> _state.update { current ->
+                    current.copy(
+                        civilBusy = false,
+                        mr1Draft = "",
+                        civilMessage = "Radio pass filed.",
+                        snapshot = outcome.civil?.let { board -> current.snapshot?.copy(civil = board) }
+                            ?: current.snapshot,
+                    )
+                }
+                is FlushOutcome.Retry -> {
+                    app.networkMonitor.requestSync()
+                    _state.update {
+                        it.copy(
+                            civilBusy = false,
+                            mr1Draft = "",
+                            civilMessage = "Saved offline. Will send when connected.",
+                        )
+                    }
+                }
+                is FlushOutcome.Quarantine -> _state.update {
+                    it.copy(civilBusy = false, civilMessage = outcome.error)
+                }
+            }
+        }
+    }
+
+    fun syncOutboxNow() {
+        viewModelScope.launch {
+            app.outbox.resetDueBackoff()
+            app.networkMonitor.requestSync(replace = true)
+            val report = outboxSync.flushDue()
+            _state.update { current ->
+                current.copy(
+                    outboxMessage = when {
+                        report.stoppedOnNetworkError -> "Saved offline. Will send when connected."
+                        report.sent > 0 -> "Synced ${report.sent} item${if (report.sent == 1) "" else "s"}."
+                        current.pendingSyncCount == 0 -> "Outbox is empty."
+                        else -> "Nothing due to sync yet."
+                    },
+                    snapshot = report.lastCivil?.let { board -> current.snapshot?.copy(civil = board) }
+                        ?: current.snapshot,
+                )
+            }
+        }
+    }
+
+    fun retryQuarantined(clientEventId: String) {
+        viewModelScope.launch {
+            app.outbox.retryQuarantined(clientEventId)
+            app.networkMonitor.requestSync(replace = true)
+        }
+    }
+
+    fun deleteOutboxItem(clientEventId: String) {
+        viewModelScope.launch { app.outbox.delete(clientEventId) }
     }
 
     fun dismissUpdate() = _state.update { it.copy(updateVisible = false) }
@@ -386,19 +507,35 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun disputeCivil(id: String) {
+        if (id.startsWith("pending-")) {
+            _state.update { it.copy(civilMessage = "This pin is still waiting to sync.") }
+            return
+        }
         _state.update { it.copy(civilBusy = true, civilMessage = null) }
         viewModelScope.launch {
-            try {
-                val board = app.repository.disputeCivil(id)
-                _state.update { current ->
+            val item = app.outbox.enqueueCivilDispute(id, app.settings.civilToken())
+            when (val outcome = outboxSync.flushOne(item)) {
+                is FlushOutcome.Sent -> _state.update { current ->
                     current.copy(
                         civilBusy = false,
                         selected = null,
-                        snapshot = current.snapshot?.copy(civil = board),
+                        snapshot = outcome.civil?.let { board -> current.snapshot?.copy(civil = board) }
+                            ?: current.snapshot,
                     )
                 }
-            } catch (error: Exception) {
-                _state.update { it.copy(civilBusy = false, civilMessage = ioMessage(error)) }
+                is FlushOutcome.Retry -> {
+                    app.networkMonitor.requestSync()
+                    _state.update {
+                        it.copy(
+                            civilBusy = false,
+                            selected = null,
+                            civilMessage = "Saved offline. Will send when connected.",
+                        )
+                    }
+                }
+                is FlushOutcome.Quarantine -> _state.update {
+                    it.copy(civilBusy = false, civilMessage = outcome.error)
+                }
             }
         }
     }

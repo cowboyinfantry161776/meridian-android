@@ -2,16 +2,19 @@ package me.grok.meridian.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import java.io.IOException
 
 class BriefingRepository(
     private val client: MeridianClient,
     private val settings: SettingsStore,
     private val cache: CacheStore,
     private val fallbackTheaters: List<Theater>,
-) {
+) : OutboxFlusher {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun loadCached(): DeskSnapshot? = withContext(Dispatchers.IO) {
@@ -87,35 +90,189 @@ class BriefingRepository(
 
     suspend fun submitCivil(category: String, lat: Double, lon: Double, note: String?): CivilBoard =
         withContext(Dispatchers.IO) {
-            val baseUrl = settings.baseUrl()
-            val ids = discoverIds(baseUrl)
-            if (ids.civilSubmit.isBlank()) throw MeridianException("Civil submit is unavailable on this desk.")
-            val token = settings.civilToken()
-            client.callPost(
-                baseUrl,
-                ids.civilSubmit,
-                Seroval.encodeDataMap(
-                    mapOf(
-                        "token" to token,
-                        "category" to category,
-                        "lat" to lat,
-                        "lon" to lon,
-                        "note" to note?.ifBlank { null },
-                    ),
-                ),
-            )
-            loadCivil(baseUrl, ids, cache.load()?.civilHours ?: 24)
+            when (val outcome = submitCivilDirect(category, lat, lon, note, clientEventId = null)) {
+                is FlushOutcome.Sent -> outcome.civil
+                    ?: throw MeridianException("Civil submit succeeded without a board.")
+                is FlushOutcome.Retry -> throw IOException(outcome.error)
+                is FlushOutcome.Quarantine -> throw MeridianException(outcome.error)
+            }
         }
 
     suspend fun disputeCivil(id: String): CivilBoard = withContext(Dispatchers.IO) {
-        val baseUrl = settings.baseUrl()
-        val ids = discoverIds(baseUrl)
-        client.callPost(
+        when (val outcome = disputeCivilDirect(id, clientEventId = null)) {
+            is FlushOutcome.Sent -> outcome.civil
+                ?: throw MeridianException("Civil dispute succeeded without a board.")
+            is FlushOutcome.Retry -> throw IOException(outcome.error)
+            is FlushOutcome.Quarantine -> throw MeridianException(outcome.error)
+        }
+    }
+
+    suspend fun submitCivilDirect(
+        category: String,
+        lat: Double,
+        lon: Double,
+        note: String?,
+        clientEventId: String?,
+        token: String? = settings.civilToken(),
+    ): FlushOutcome = withContext(Dispatchers.IO) {
+        val baseUrl = settings.syncBaseUrl()
+        val ids = discoverIdsOrFallback(baseUrl)
+        if (ids.civilSubmit.isBlank()) {
+            return@withContext FlushOutcome.Quarantine("Civil submit is unavailable on this desk.")
+        }
+        val result = client.callPostForStatus(
+            baseUrl,
+            ids.civilSubmit,
+            Seroval.encodeDataMap(
+                mapOf(
+                    "token" to token,
+                    "category" to category,
+                    "lat" to lat,
+                    "lon" to lon,
+                    "note" to note?.ifBlank { null },
+                    "clientEventId" to clientEventId,
+                ),
+            ),
+        )
+        outcomeFromCivilPost(baseUrl, ids, result)
+    }
+
+    suspend fun disputeCivilDirect(
+        id: String,
+        clientEventId: String?,
+        token: String? = settings.civilToken(),
+    ): FlushOutcome = withContext(Dispatchers.IO) {
+        val baseUrl = settings.syncBaseUrl()
+        val ids = discoverIdsOrFallback(baseUrl)
+        if (ids.civilDispute.isBlank()) {
+            return@withContext FlushOutcome.Quarantine("Civil dispute is unavailable on this desk.")
+        }
+        val result = client.callPostForStatus(
             baseUrl,
             ids.civilDispute,
-            Seroval.encodeDataMap(mapOf("token" to settings.civilToken(), "id" to id)),
+            Seroval.encodeDataMap(
+                mapOf(
+                    "token" to token,
+                    "id" to id,
+                    "clientEventId" to clientEventId,
+                ),
+            ),
         )
-        loadCivil(baseUrl, ids, cache.load()?.civilHours ?: 24)
+        outcomeFromCivilPost(baseUrl, ids, result)
+    }
+
+    override suspend fun flushOutboxItem(item: OutboxItem): FlushOutcome = withContext(Dispatchers.IO) {
+        try {
+            when (item.kind) {
+                OutboxKind.CIVIL_REPORT -> {
+                    val civil = item.civil
+                        ?: return@withContext FlushOutcome.Quarantine("Civil report payload is missing.")
+                    val category = civil.category
+                        ?: return@withContext FlushOutcome.Quarantine("Civil report category is missing.")
+                    val lat = civil.lat
+                        ?: return@withContext FlushOutcome.Quarantine("Civil report latitude is missing.")
+                    val lon = civil.lon
+                        ?: return@withContext FlushOutcome.Quarantine("Civil report longitude is missing.")
+                    submitCivilDirect(category, lat, lon, civil.note, item.clientEventId, civil.token)
+                }
+                OutboxKind.CIVIL_DISPUTE -> {
+                    val civil = item.civil
+                        ?: return@withContext FlushOutcome.Quarantine("Civil dispute payload is missing.")
+                    val reportId = civil.reportId
+                        ?: return@withContext FlushOutcome.Quarantine("Civil dispute is missing a report id.")
+                    disputeCivilDirect(reportId, item.clientEventId, civil.token)
+                }
+                OutboxKind.MR1_PASS -> flushMr1(item)
+                OutboxKind.MESH_POSITION -> flushMesh(item)
+            }
+        } catch (error: IOException) {
+            FlushOutcome.Retry(error.message ?: "Network error")
+        } catch (error: RadioPassException) {
+            FlushOutcome.Quarantine(error.message ?: "Radio pass could not be parsed.")
+        } catch (error: Exception) {
+            FlushOutcome.Quarantine(error.message ?: "Could not flush outbox item.")
+        }
+    }
+
+    private suspend fun flushMr1(item: OutboxItem): FlushOutcome {
+        val payload = item.mr1 ?: return FlushOutcome.Quarantine("MR1 payload is missing.")
+        val pass = RadioPassParser.parse(payload.packet)
+        val baseUrl = settings.syncBaseUrl()
+        val rest = client.postJsonForStatus(
+            baseUrl,
+            "/api/mr1",
+            json.encodeToString(
+                Mr1IngestBody(
+                    clientEventId = item.clientEventId,
+                    packet = pass.packet,
+                    category = pass.category,
+                    lat = pass.lat,
+                    lon = pass.lon,
+                    note = pass.note,
+                    observedAtEpochMs = item.observedAtEpochMs,
+                ),
+            ),
+        )
+        if (rest.status == 404 || rest.status == 405) {
+            // Dedicated ingest is not on this desk yet; file the parsed pass as a civil report.
+            return submitCivilDirect(pass.category, pass.lat, pass.lon, pass.note, item.clientEventId)
+        }
+        return outcomeFromRest(rest)
+    }
+
+    private fun flushMesh(item: OutboxItem): FlushOutcome {
+        val mesh = item.mesh ?: return FlushOutcome.Quarantine("Mesh payload is missing.")
+        val result = client.postJsonForStatus(
+            settings.syncBaseUrl(),
+            "/api/mesh-positions",
+            json.encodeToString(
+                MeshIngestBody(
+                    clientEventId = item.clientEventId,
+                    nodeId = mesh.nodeId,
+                    lat = mesh.lat,
+                    lon = mesh.lon,
+                    observedAtEpochMs = mesh.observedAtEpochMs,
+                    altitudeM = mesh.altitudeM,
+                    note = mesh.note,
+                ),
+            ),
+        )
+        return outcomeFromRest(result)
+    }
+
+    private fun outcomeFromCivilPost(baseUrl: String, ids: ServerFnIds, result: HttpPostResult): FlushOutcome {
+        OutboxBackoff.classifyStatus(result.status)?.let { classified ->
+            return when (classified) {
+                is FlushOutcome.Retry -> classified.copy(error = "HTTP ${result.status} from civil desk")
+                is FlushOutcome.Quarantine -> classified.copy(error = "HTTP ${result.status} from civil desk")
+                is FlushOutcome.Sent -> classified
+            }
+        }
+        if (result.body.isBlank()) return FlushOutcome.Retry("Empty response from civil desk")
+        return try {
+            Seroval.decodeResult(result.body)
+            val board = runCatching { loadCivil(baseUrl, ids, cache.load()?.civilHours ?: 24) }.getOrNull()
+            if (board != null) cacheCivil(board)
+            FlushOutcome.Sent(board)
+        } catch (error: MeridianException) {
+            FlushOutcome.Quarantine(error.message ?: "Civil desk rejected the payload.")
+        }
+    }
+
+    private fun outcomeFromRest(result: HttpPostResult): FlushOutcome {
+        OutboxBackoff.classifyStatus(result.status)?.let { return it }
+        return FlushOutcome.Sent()
+    }
+
+    private fun cacheCivil(board: CivilBoard) {
+        cache.load()?.let { current ->
+            cache.save(
+                current.copy(
+                    civil = board,
+                    savedAtEpochMs = System.currentTimeMillis(),
+                ),
+            )
+        }
     }
 
     private fun discoverIds(baseUrl: String): ServerFnIds {
@@ -124,6 +281,12 @@ class BriefingRepository(
         val js = client.getText(baseUrl, deskPath)
         return DeskBundleParser.parseServerFns(js)
     }
+
+    private fun discoverIdsOrFallback(baseUrl: String): ServerFnIds =
+        runCatching { discoverIds(baseUrl) }.getOrElse { error ->
+            if (error is IOException) throw error
+            DeskBundleParser.FALLBACK_IDS
+        }
 
     private fun loadCivil(baseUrl: String, ids: ServerFnIds, hours: Int): CivilBoard {
         val token = settings.civilToken()
@@ -148,3 +311,25 @@ class BriefingRepository(
             json.parseToJsonElement(raw).jsonArray.map { theaterFrom(it.jsonObject) }
         }.getOrDefault(emptyList())
 }
+
+@Serializable
+private data class Mr1IngestBody(
+    val clientEventId: String,
+    val packet: String,
+    val category: String,
+    val lat: Double,
+    val lon: Double,
+    val note: String? = null,
+    val observedAtEpochMs: Long,
+)
+
+@Serializable
+private data class MeshIngestBody(
+    val clientEventId: String,
+    val nodeId: String,
+    val lat: Double,
+    val lon: Double,
+    val observedAtEpochMs: Long,
+    val altitudeM: Double? = null,
+    val note: String? = null,
+)

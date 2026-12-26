@@ -16,6 +16,20 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_BASE, BriefingFilters.normalizeBaseUrl(url)).apply()
     }
 
+    fun syncBaseUrl(): String {
+        val stored = prefs.getString(KEY_SYNC_BASE, null)
+        return if (stored.isNullOrBlank()) baseUrl() else BriefingFilters.normalizeBaseUrl(stored)
+    }
+
+    fun setSyncBaseUrl(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) {
+            prefs.edit().remove(KEY_SYNC_BASE).apply()
+        } else {
+            prefs.edit().putString(KEY_SYNC_BASE, BriefingFilters.normalizeBaseUrl(trimmed)).apply()
+        }
+    }
+
     fun civilToken(): String? = prefs.getString(KEY_CIVIL_TOKEN, null)
 
     fun setCivilToken(token: String) {
@@ -24,6 +38,7 @@ class SettingsStore(context: Context) {
 
     companion object {
         private const val KEY_BASE = "baseUrl"
+        private const val KEY_SYNC_BASE = "syncBaseUrl"
         private const val KEY_CIVIL_TOKEN = "civilToken"
     }
 }
