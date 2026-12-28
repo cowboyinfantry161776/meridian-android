@@ -146,6 +146,19 @@ data class ServerFnIds(
 )
 
 @Serializable
+data class NwsAlert(
+    val id: String = "",
+    val event: String = "",
+    val severity: String = "",
+    val urgency: String = "",
+    val headline: String = "",
+    val area: String = "",
+    val sent: String = "",
+    val expires: String = "",
+    val counties: List<String> = emptyList(),
+)
+
+@Serializable
 data class DeskSnapshot(
     val baseUrl: String,
     val savedAtEpochMs: Long,
@@ -157,6 +170,8 @@ data class DeskSnapshot(
     val fromCache: Boolean = false,
     val staleNetwork: Boolean = false,
     val warning: String? = null,
+    val nws: List<NwsAlert> = emptyList(),
+    val nwsLive: Boolean = false,
 )
 
 data class ReportDetail(
@@ -260,3 +275,18 @@ fun statusLabel(status: String): String = when (status) {
 
 fun civilCategoryLabel(id: String): String =
     CIVIL_CATEGORIES.firstOrNull { it.first == id }?.second ?: "Other"
+
+private val NWS_RANK = mapOf("Extreme" to 3, "Severe" to 2, "Moderate" to 1)
+
+fun nwsByCounty(alerts: List<NwsAlert>, stateFips: String? = null): Map<String, String> {
+    val out = linkedMapOf<String, String>()
+    for (alert in alerts) {
+        for (fips in alert.counties) {
+            if (stateFips != null && !fips.startsWith(stateFips)) continue
+            val next = NWS_RANK[alert.severity] ?: continue
+            val current = out[fips]
+            if (current == null || next > (NWS_RANK[current] ?: 0)) out[fips] = alert.severity
+        }
+    }
+    return out
+}

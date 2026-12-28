@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -83,7 +84,9 @@ import me.grok.meridian.data.kindLabel
 import me.grok.meridian.data.levelLabel
 import me.grok.meridian.data.statusLabel
 import me.grok.meridian.data.CivilReport
+import me.grok.meridian.data.NwsAlert
 import me.grok.meridian.data.OutboxItem
+import me.grok.meridian.data.nwsByCounty
 import me.grok.meridian.data.OutboxKind
 import me.grok.meridian.ui.theme.Accent
 import me.grok.meridian.ui.theme.AccentFg
@@ -728,6 +731,11 @@ private fun CivilBoardPane(state: MeridianUiState, viewModel: MeridianViewModel)
             CivilSubmitCard(state, viewModel)
             Mr1ImportCard(state, viewModel)
         }
+        nwsRows(
+            alerts = nwsForPlate(state.snapshot?.nws.orEmpty(), state.query),
+            live = state.snapshot?.nwsLive != false,
+            onOpen = { fips -> viewModel.atlas.county(fips)?.let(viewModel::selectCounty) },
+        )
         if (board == null && reports.isEmpty()) item { EmptyNote(state.snapshot?.warning ?: "Could not load civil defense.") }
         else if (reports.isEmpty()) item { EmptyNote("No civil defense reports in this window.") }
         items(reports, key = { it.id.ifBlank { it.county_fips + it.created_at } }) { report ->
@@ -770,6 +778,7 @@ private fun CivilStatePane(state: MeridianUiState, viewModel: MeridianViewModel)
                     counties = atlas.countiesIn(selected.id),
                     selectedCountyId = state.selectedCountyId,
                     onCounty = viewModel::selectCounty,
+                    nws = nwsByCounty(state.snapshot?.nws.orEmpty(), selected.id),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             } else {
@@ -787,6 +796,13 @@ private fun CivilStatePane(state: MeridianUiState, viewModel: MeridianViewModel)
                 tone = Accent,
                 watched = false,
                 onClick = { viewModel.selectState(shape.id) },
+            )
+        }
+        if (selected != null) {
+            nwsRows(
+                alerts = nwsForPlate(state.snapshot?.nws.orEmpty(), "", selected.id),
+                live = state.snapshot?.nwsLive != false,
+                onOpen = { fips -> viewModel.atlas.county(fips)?.let(viewModel::selectCounty) },
             )
         }
     }
@@ -818,14 +834,16 @@ private fun CivilCountyPane(state: MeridianUiState, viewModel: MeridianViewModel
                     CountySilhouetteMap(
                         county = selectedCounty,
                         stateName = selectedState.name,
+                        nws = nwsByCounty(state.snapshot?.nws.orEmpty()),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                     val reports = state.snapshot?.civil?.reports.orEmpty().filter { report ->
                         report.county_fips.filter { ch -> ch.isDigit() }.padStart(5, '0') == selectedCounty.id ||
                             report.county_name.equals(selectedCounty.name, ignoreCase = true)
                     }
+                    val countyAlerts = nwsForPlate(state.snapshot?.nws.orEmpty(), "", selectedState.id, selectedCounty.id)
                     Text(
-                        if (reports.isEmpty()) "No civil-defense reports for this county in the current window."
+                        if (reports.isEmpty() && countyAlerts.isEmpty()) "No civil-defense reports or NWS alerts for this county."
                         else "${reports.size} civil-defense report${if (reports.size == 1) "" else "s"}",
                         color = Muted,
                         fontFamily = Outfit,
@@ -837,6 +855,11 @@ private fun CivilCountyPane(state: MeridianUiState, viewModel: MeridianViewModel
                     report.county_fips.filter { ch -> ch.isDigit() }.padStart(5, '0') == selectedCounty.id ||
                         report.county_name.equals(selectedCounty.name, ignoreCase = true)
                 }
+                nwsRows(
+                    alerts = nwsForPlate(state.snapshot?.nws.orEmpty(), "", selectedState.id, selectedCounty.id),
+                    live = state.snapshot?.nwsLive != false,
+                    onOpen = { fips -> viewModel.atlas.county(fips)?.let(viewModel::selectCounty) },
+                )
                 items(reports, key = { it.id.ifBlank { it.county_fips + it.created_at } }) { report ->
                     ReportRow(
                         kicker = "${civilCategoryLabel(report.category)} · ${report.status}",
@@ -862,6 +885,63 @@ private fun CivilCountyPane(state: MeridianUiState, viewModel: MeridianViewModel
                     onClick = { viewModel.selectCounty(county) },
                 )
             }
+        }
+    }
+}
+
+
+private fun nwsForPlate(
+    alerts: List<NwsAlert>,
+    query: String,
+    stateFips: String? = null,
+    countyFips: String? = null,
+): List<NwsAlert> = alerts.filter { alert ->
+    val inPlace = when {
+        countyFips != null -> countyFips in alert.counties
+        stateFips != null -> alert.counties.any { it.startsWith(stateFips) }
+        else -> true
+    }
+    inPlace && BriefingFilters.matchesQuery(query, alert.event, alert.headline, alert.area, alert.severity)
+}
+
+private fun LazyListScope.nwsRows(
+    alerts: List<NwsAlert>,
+    live: Boolean,
+    onOpen: (String) -> Unit,
+) {
+    item(key = "nws-heading") {
+        Text(
+            when {
+                !live && alerts.isEmpty() -> "NWS · feed quiet"
+                alerts.isEmpty() -> "NWS"
+                else -> "NWS · ${alerts.size}"
+            },
+            color = Muted,
+            fontFamily = Outfit,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    }
+    if (alerts.isEmpty()) {
+        item(key = "nws-empty") {
+            EmptyNote(
+                if (!live) "The weather feed did not answer. Self-reports are unchanged."
+                else "No NWS warning, watch, or moderate alert on this plate.",
+            )
+        }
+    } else {
+        items(alerts, key = { "nws-${it.id}" }) { alert ->
+            val fips = alert.counties.firstOrNull().orEmpty()
+            ReportRow(
+                kicker = "NWS · ${alert.severity.ifBlank { "Alert" }}",
+                whenLabel = alert.area,
+                title = alert.event.ifBlank { "Weather alert" },
+                meta = alert.headline.ifBlank { alert.area.ifBlank { "Official NWS alert" } },
+                critical = alert.severity == "Extreme",
+                tone = if (alert.severity == "Extreme") Accent else InkSoft,
+                watched = false,
+                onClick = { if (fips.length == 5) onOpen(fips) },
+            )
         }
     }
 }

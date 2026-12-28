@@ -64,6 +64,10 @@ class BriefingRepository(
             .onFailure { warnings += "Could not load civil defense." }
             .getOrNull()
 
+        val nws = runCatching { loadNws(baseUrl) }
+            .onFailure { warnings += "Could not load NWS alerts." }
+            .getOrNull()
+
         val snapshot = DeskSnapshot(
             baseUrl = baseUrl,
             savedAtEpochMs = System.currentTimeMillis(),
@@ -73,6 +77,8 @@ class BriefingRepository(
             civil = civil,
             civilHours = civilHours,
             warning = warnings.takeIf { it.isNotEmpty() }?.joinToString(" "),
+            nws = nws?.alerts.orEmpty(),
+            nwsLive = nws?.live == true,
         )
         cache.save(snapshot)
         snapshot
@@ -288,6 +294,11 @@ class BriefingRepository(
             DeskBundleParser.FALLBACK_IDS
         }
 
+    private fun loadNws(baseUrl: String): NwsFeed {
+        val raw = client.getText(baseUrl, "/api/desktop/nws")
+        return json.decodeFromString(NwsFeed.serializer(), raw)
+    }
+
     private fun loadCivil(baseUrl: String, ids: ServerFnIds, hours: Int): CivilBoard {
         val token = settings.civilToken()
         val result = client.callPost(
@@ -311,6 +322,13 @@ class BriefingRepository(
             json.parseToJsonElement(raw).jsonArray.map { theaterFrom(it.jsonObject) }
         }.getOrDefault(emptyList())
 }
+
+@Serializable
+private data class NwsFeed(
+    val live: Boolean = false,
+    val fetchedAt: String = "",
+    val alerts: List<NwsAlert> = emptyList(),
+)
 
 @Serializable
 private data class Mr1IngestBody(

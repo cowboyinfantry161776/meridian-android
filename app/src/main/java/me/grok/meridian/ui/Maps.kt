@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -144,6 +145,7 @@ fun StateCountyMap(
     counties: List<AtlasCounty>,
     selectedCountyId: String?,
     onCounty: (AtlasCounty) -> Unit,
+    nws: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val bounds = remember(state.id, counties) {
@@ -156,7 +158,8 @@ fun StateCountyMap(
             modifier = Modifier.padding(start = 12.dp, top = 8.dp),
         )
         Text(
-            "Tap a county to open its plate.",
+            if (nws.isEmpty()) "Tap a county to open its plate."
+            else "Sienna outline is an extreme NWS alert. Solid ink is severe. A dashed line is moderate.",
             color = InkSoft,
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
@@ -176,7 +179,12 @@ fun StateCountyMap(
             drawRect(Paper)
             counties.forEach { county ->
                 val fill = if (county.id == selectedCountyId) Accent.copy(alpha = 0.45f) else Land
-                drawShape(county.rings, bounds, fill, Ink.copy(alpha = 0.55f))
+                val mark = nwsStroke(nws[county.id])
+                if (mark == null) {
+                    drawShape(county.rings, bounds, fill, Ink.copy(alpha = 0.55f))
+                } else {
+                    drawShape(county.rings, bounds, fill, mark.first, strokeWidth = mark.second, dashed = mark.third)
+                }
             }
             drawShape(state.rings, bounds, Color.Transparent, Ink, strokeWidth = 2.4f)
         }
@@ -187,6 +195,7 @@ fun StateCountyMap(
 fun CountySilhouetteMap(
     county: AtlasCounty,
     stateName: String,
+    nws: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val bounds = remember(county.id) { boundsOf(county.rings) ?: GeoBounds(-1.0, -1.0, 1.0, 1.0) }
@@ -209,7 +218,15 @@ fun CountySilhouetteMap(
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 drawRect(Paper)
-                drawShape(county.rings, bounds, Land, Accent, strokeWidth = 2.8f)
+                val mark = nwsStroke(nws[county.id])
+                drawShape(
+                    county.rings,
+                    bounds,
+                    Land,
+                    mark?.first ?: Accent,
+                    strokeWidth = mark?.second ?: 2.8f,
+                    dashed = mark?.third ?: false,
+                )
             }
         }
     }
@@ -221,7 +238,12 @@ private fun DrawScope.drawShape(
     fill: Color,
     stroke: Color,
     strokeWidth: Float = 1.2f,
+    dashed: Boolean = false,
 ) {
+    val style = Stroke(
+        width = strokeWidth,
+        pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) else null,
+    )
     rings.forEach { ring ->
         if (ring.size < 3) return@forEach
         val path = Path()
@@ -232,8 +254,15 @@ private fun DrawScope.drawShape(
         }
         path.close()
         if (fill.alpha > 0f) drawPath(path, fill)
-        drawPath(path, stroke, style = Stroke(width = strokeWidth))
+        drawPath(path, stroke, style = style)
     }
+}
+
+private fun nwsStroke(rank: String?): Triple<Color, Float, Boolean>? = when (rank) {
+    "Extreme" -> Triple(Accent, 2.6f, false)
+    "Severe" -> Triple(Ink, 1.7f, false)
+    "Moderate" -> Triple(InkSoft, 1.7f, true)
+    else -> null
 }
 
 private fun DrawScope.drawMarker(center: Offset, kind: FeedKind) {

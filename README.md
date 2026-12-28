@@ -2,7 +2,7 @@
 
 Native Android client for the MERIDIAN open-source desk at [https://dailybriefing-fa.grok.me](https://dailybriefing-fa.grok.me).
 
-The app loads the live briefing (Actions, Theaters, Cyber, All, Down, Civil), keeps watched reports on the phone, caches the last briefing for offline reading, and embeds the live desk map in a **Desk** tab. The **All** tab puts military actions, cyber incidents, and down reports on one feed and plate. **Civil** includes State and County search with bundled US boundary maps.
+The app loads the live briefing (Actions, Theaters, Cyber, All, Down, Civil), keeps watched reports on the phone, caches the last briefing for offline reading, and embeds the live desk map in a **Desk** tab. The **All** tab puts military actions, cyber incidents, and down reports on one feed and plate. **Civil** includes State and County search with bundled US boundary maps. Civil also lists official National Weather Service alerts from GET /api/desktop/nws and outlines those counties on the state and county plates. Sienna is extreme, solid ink is severe, and a dashed line is moderate. These are official alerts, separate from self-reports.
 
 This is a native Kotlin + Jetpack Compose app. It is not a web app.
 
