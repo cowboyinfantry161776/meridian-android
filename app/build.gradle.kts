@@ -5,17 +5,36 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val meridianAppId = (findProperty("meridianAppId") as String?)
+    ?.takeIf { it.isNotBlank() }
+    ?: "com.meridian.android"
+val meridianVersionCode = (findProperty("meridianVersionCode") as String?)
+    ?.toIntOrNull()
+    ?: 4
+val meridianVersionName = (findProperty("meridianVersionName") as String?)
+    ?.takeIf { it.isNotBlank() }
+    ?: "1.0.3"
+val meridianUpdateBaseUrl = (findProperty("meridianUpdateBaseUrl") as String?)
+    ?.takeIf { it.isNotBlank() }
+    ?: ""
+
 android {
     namespace = "me.grok.meridian"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.meridian.android"
+        applicationId = meridianAppId
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = meridianVersionCode
+        versionName = meridianVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["fileProviderAuthority"] = "$meridianAppId.fileprovider"
+        buildConfigField(
+            "String",
+            "UPDATE_BASE_URL",
+            "\"${meridianUpdateBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
     }
 
     buildTypes {

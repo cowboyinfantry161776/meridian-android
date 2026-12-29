@@ -49,6 +49,20 @@ zipalign -p 4 app/build/outputs/apk/release/app-release-unsigned.apk meridian-an
 
 The unsigned AAB is written to `app/build/outputs/bundle/release/app-release.aab`. Settings shows the current version and a **Check for Updates** control. The app also checks `<baseUrl>/downloads/android-version.json` on launch.
 
+## Site build
+
+The default Gradle values stay `com.meridian.android`, `versionCode` 4, and `1.0.3`. A site APK that installs over the older website app (`me.grok.meridian`, `versionCode` 3, `1.2.0`) overrides applicationId, version, and the update base URL:
+
+```bash
+./gradlew assembleRelease \
+  -PmeridianAppId=me.grok.meridian \
+  -PmeridianVersionCode=4 \
+  -PmeridianVersionName=1.3.0 \
+  -PmeridianUpdateBaseUrl=https://dailybriefing-fa.grok.me
+```
+
+Gradle writes the unsigned APK to `app/build/outputs/apk/release/app-release-unsigned.apk`. Align it, then sign locally with the original website key. FileProvider and WorkManager authorities follow the overridden applicationId. The Kotlin namespace stays `me.grok.meridian`.
+
 ## Settings
 
 The default base URL is `https://dailybriefing-fa.grok.me`. Change it in **Settings** only if you are pointing at another deployment of this same desk.

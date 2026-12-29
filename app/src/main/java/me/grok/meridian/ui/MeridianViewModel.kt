@@ -448,7 +448,8 @@ class MeridianViewModel(application: Application) : AndroidViewModel(application
                 _state.update { it.copy(updateBusy = true, updateMessage = null) }
             }
             val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                updates.fetch(app.settings.baseUrl(), BuildConfig.VERSION_CODE)
+                val updateBaseUrl = BuildConfig.UPDATE_BASE_URL.ifBlank { app.settings.baseUrl() }
+                updates.fetch(updateBaseUrl, BuildConfig.VERSION_CODE)
             }
             when (result) {
                 is UpdateCheckResult.Available -> _state.update {
